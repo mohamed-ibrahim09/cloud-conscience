@@ -1,0 +1,85 @@
+# hooks cloud-conscience up to the AWS DevOps agent.
+# a skill says how to use the scanner's report, a custom agent wraps it, a weekly trigger runs it.
+# read-only. deploy after ops-agent-space.yaml.
+# trigger: AgentSpaceId/Type/Condition/Action can't be changed after creation. set TriggerStatus=Inactive to pause it.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: cloud-conscience review skill, custom agent and weekly trigger for AWS DevOps Agent
+
+Parameters:
+  AgentSpaceId:
+    Type: String
+  ReportBucket:
+    Type: String
+  TriggerStatus:
+    Type: String
+    Default: Active
+    AllowedValues: [Active, Inactive]
+
+Resources:
+  ReviewSkill:
+    Type: AWS::DevOpsAgent::Asset
+    Properties:
+      AgentSpaceId: !Ref AgentSpaceId
+      AssetType: skill
+      Metadata:
+        name: cloud-conscience-review
+        description: Check the weekly cloud-conscience scanner report against the live account.
+        agent_types:
+          - GENERIC
+      Files:
+        - Path: SKILL.md
+          ContentText: !Sub |
+            # Review the cloud-conscience report
+
+            Use this when asked to review the weekly cost, ops and architecture scan.
+
+            1. Read s3://${ReportBucket}/latest/report.md and s3://${ReportBucket}/latest/findings.json.
+               They are written every Monday by a read-only scanner. Findings are estimates from list prices.
+            2. Take the ten findings with the highest score. For each one, check with read-only calls whether the
+               resource still exists and is still wasteful or risky right now.
+            3. Compare the dollar estimates with last month's actual cost for the same service in Cost Explorer.
+               Say where the estimate and the bill disagree.
+            4. Label each finding: confirmed, already gone, or could not verify. Explain "could not verify" in
+               one line (usually a missing permission).
+            5. Finish with the three actions that are worth doing first, with the resource id for each.
+
+            Never change, stop or delete anything. You only read and report.
+
+  ReviewAgent:
+    Type: AWS::DevOpsAgent::Asset
+    Properties:
+      AgentSpaceId: !Ref AgentSpaceId
+      AssetType: custom_agent
+      Metadata:
+        name: cloud-conscience-reviewer
+        skills:
+          - !GetAtt ReviewSkill.AssetId
+      Files:
+        - Path: AGENT.md
+          ContentText: |
+            # cloud-conscience reviewer
+
+            You review the weekly scanner report for a sandbox AWS account. Use the cloud-conscience-review skill.
+            Be short and specific. Read only. Lead with what changed since last week, then the three best actions.
+
+  WeeklyReview:
+    Type: AWS::DevOpsAgent::Trigger
+    Properties:
+      AgentSpaceId: !Ref AgentSpaceId
+      Type: TIME_BASED
+      Condition:
+        Schedule:
+          Expression: rate(7 days)
+      Action:
+        actionType: create:task
+        task:
+          agent: !Sub
+            - custom:${AssetId}
+            - AssetId: !GetAtt ReviewAgent.AssetId
+      Status: !Ref TriggerStatus
+
+Outputs:
+  ReviewAgentAssetId:
+    Value: !GetAtt ReviewAgent.AssetId
+  TriggerId:
+    Value: !GetAtt WeeklyReview.TriggerId
