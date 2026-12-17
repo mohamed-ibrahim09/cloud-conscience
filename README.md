@@ -10,7 +10,7 @@
 ![Terraform](https://img.shields.io/badge/IaC-Terraform-7B42BC?style=flat-square&logo=terraform&logoColor=white)
 ![CloudFormation](https://img.shields.io/badge/IaC-CloudFormation-FF4F8B?style=flat-square&logo=amazonaws)
 
-> **💡 Key Takeaway:** A read-only Lambda sweeps four regions every Monday for waste, a small model explains the worst of it, and AWS's own FinOps and DevOps agents check the findings against the live account. The scanner knows what exists, the agents know why a month cost what it cost, and nothing here is allowed to change anything.
+> **💡 Key Takeaway:** A read-only Lambda sweeps four regions every Monday for waste, a small model explains the worst of it, and AWS's own FinOps and DevOps agents check the findings against the live account. The scanner knows what exists, the agents know why a month cost what it cost, and nothing here is wired to change your resources.
 
 ![Demo walkthrough](assets/demo.gif)
 
@@ -71,6 +71,7 @@ The FinOps agent reproduced my $382.00 total exactly and spotted that most of th
 |---|---|
 | **Read-only** | The role is `SecurityAudit` + `ViewOnlyAccess` plus a few reads. It cannot change anything and cannot read S3 object contents |
 | **Bounded** | Concurrency of 1, a 300 second timeout, a token cap, one model, four regions |
+| **AWS agents** | Their managed policies are broader than read-only. I added an explicit deny on `support:CreateCase` to the DevOps agent's role. Details in [`docs/PRODUCTION.md`](docs/PRODUCTION.md) |
 | **Kill switches** | `schedule_enabled=false` in Terraform, or `ENABLED=false` on the function |
 | **Graceful failure** | A check that fails is listed in the report, never silently dropped. A model that fails means a template summary |
 | **Untrusted names** | The model sees resource names, so it gets no tools. The deterministic tables sit next to its summary and are the real answer |
@@ -133,10 +134,10 @@ I asked the FinOps agent what the account spent in November and which of the top
 
 ### Setting up the FinOps agent
 ![Wizard step 1: naming the agent](assets/02-finops-agent-name.png)
-![Review step: auto-created read-only role, no Data Hub, no integrations](assets/03-finops-agent-review.png)
+![Review step: auto-created roles, no Data Hub, no integrations](assets/03-finops-agent-review.png)
 ![Agent created successfully](assets/04-finops-agent-created.png)
 
-Six steps, and I took the safe defaults: an auto-created read-only role, an auto-created operator role, no Data Hub, no Jira, no Slack. It is free while in preview.
+Six steps, and I took the safe defaults: an auto-created agent role that reads cost data (its only writes are EventBridge rules it creates itself), an auto-created operator role, no Data Hub, no Jira, no Slack. It is free while in preview.
 
 ### Giving it the scanner's report
 ![Context files page showing finops-context.md as Active](assets/05-finops-context-file.png)
@@ -174,6 +175,7 @@ About **ten cents a month**, almost all of it Cost Explorer API calls at a cent 
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the flow, the choices and why
 - [`docs/AWS-AGENTS.md`](docs/AWS-AGENTS.md): setting up the AWS agents and the full comparison
+- [`docs/PRODUCTION.md`](docs/PRODUCTION.md): what the agents can actually do, and how to roll them out to prod
 - [`docs/RUNBOOK.md`](docs/RUNBOOK.md): deploy, run, turn off, troubleshoot
 - [`docs/sample-report.md`](docs/sample-report.md): a sanitized real report
 

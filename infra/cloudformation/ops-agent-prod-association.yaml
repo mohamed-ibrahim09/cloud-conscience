@@ -1,0 +1,27 @@
+# deploy this in the tooling account (where the agent space lives), once per prod account.
+# it tells the agent space "you may watch that account, through that role".
+AWSTemplateFormatVersion: '2010-09-09'
+Description: cloud-conscience - source association for one prod account
+
+Parameters:
+  AgentSpaceId:
+    Type: String
+  ProdAccountId:
+    Type: String
+    AllowedPattern: '^[0-9]{12}$'
+
+Resources:
+  SourceAssociation:
+    Type: AWS::DevOpsAgent::Association
+    Properties:
+      AgentSpaceId: !Ref AgentSpaceId
+      ServiceId: aws
+      Configuration:
+        SourceAws:
+          AccountId: !Ref ProdAccountId
+          AccountType: source
+          AssumableRoleArn: !Sub arn:aws:iam::${ProdAccountId}:role/DevOpsAgentRole-SecondaryAccount
+
+Outputs:
+  SourceAssociationId:
+    Value: !Ref SourceAssociation

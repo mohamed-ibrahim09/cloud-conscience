@@ -1,6 +1,7 @@
 # hooks cloud-conscience up to the AWS DevOps agent.
 # a skill says how to use the scanner's report, a custom agent wraps it, a weekly trigger runs it.
-# read-only. deploy after ops-agent-space.yaml.
+# the agent is told to only read. what its role can really do is in docs/PRODUCTION.md.
+# deploy after ops-agent-space.yaml.
 # trigger: AgentSpaceId/Type/Condition/Action can't be changed after creation. set TriggerStatus=Inactive to pause it.
 AWSTemplateFormatVersion: '2010-09-09'
 Description: cloud-conscience review skill, custom agent and weekly trigger for AWS DevOps Agent

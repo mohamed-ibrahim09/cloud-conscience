@@ -35,6 +35,15 @@ Resources:
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/AIDevOpsAgentAccessPolicy
       Policies:
+        - PolicyName: NoSideEffects
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: NoSupportCases
+                Effect: Deny
+                Action:
+                  - support:CreateCase
+                Resource: '*'
         - PolicyName: ReadScannerReport
           PolicyDocument:
             Version: '2012-10-17'

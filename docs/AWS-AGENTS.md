@@ -14,13 +14,13 @@ aws cloudformation deploy --stack-name cloud-conscience-ops-agent \
   --parameter-overrides ReportBucket=<your report bucket> --region us-east-1
 ```
 
-[`infra/ops-agent-review.yaml`](../infra/cloudformation/ops-agent-review.yaml) adds a skill, a small custom agent and a weekly trigger. Every seven days the agent reads the scanner's report, checks the top ten findings against the live account, compares my dollar estimates to the real bill, and tells me which findings are confirmed, already gone, or something it could not check. It only reads.
+[`infra/ops-agent-review.yaml`](../infra/cloudformation/ops-agent-review.yaml) adds a skill, a small custom agent and a weekly trigger. Every seven days the agent reads the scanner's report, checks the top ten findings against the live account, compares my dollar estimates to the real bill, and tells me which findings are confirmed, already gone, or something it could not check. I told it to only read, and its role has an explicit deny on opening support cases. Its AWS-managed policy is broader than read-only, see [PRODUCTION.md](PRODUCTION.md).
 
 I turned that on on December 18 and it has not run yet, so I do not know how good it is. The DevOps agent bills per second of work and nothing while idle, and there is a free trial for new customers. I will put a real number here after the first run.
 
 ## The FinOps agent
 
-No CloudFormation resource for this one yet, so I used the console wizard. Six steps, and I took the defaults: an auto-created read-only role, an auto-created operator role, no Data Hub, no Jira, no Slack. It is free while in preview.
+No CloudFormation resource for this one yet, so I used the console wizard. Six steps, and I took the defaults: an auto-created agent role that reads cost data (its only writes are EventBridge rules it creates itself), an auto-created operator role, no Data Hub, no Jira, no Slack. It is free while in preview.
 
 ![name](../assets/02-finops-agent-name.png)
 ![review](../assets/03-finops-agent-review.png)

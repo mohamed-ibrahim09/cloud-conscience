@@ -1,0 +1,58 @@
+# deploy this in each PROD account you want the AWS DevOps agent to watch.
+# it creates one role that the agent space (which lives in a different, tooling account) can assume.
+# based on the AWS cross-account template, plus an explicit deny so the agent can't open support cases.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: cloud-conscience - cross-account role for the AWS DevOps agent
+
+Parameters:
+  MonitoringAccountId:
+    Type: String
+    Description: 12 digit id of the account that hosts the agent space
+    AllowedPattern: '^[0-9]{12}$'
+  AgentSpaceArn:
+    Type: String
+    Description: ARN of the agent space (output of ops-agent-space.yaml)
+
+Resources:
+  DevOpsSecondaryAccountRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: DevOpsAgentRole-SecondaryAccount
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: aidevops.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref MonitoringAccountId
+              ArnLike:
+                aws:SourceArn: !Ref AgentSpaceArn
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AIDevOpsAgentAccessPolicy
+      Policies:
+        - PolicyName: NoSideEffects
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: NoSupportCases
+                Effect: Deny
+                Action:
+                  - support:CreateCase
+                Resource: '*'
+        - PolicyName: AllowCreateServiceLinkedRoles
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowCreateServiceLinkedRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateServiceLinkedRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/aws-service-role/resource-explorer-2.amazonaws.com/AWSServiceRoleForResourceExplorer
+
+Outputs:
+  SecondaryAccountRoleArn:
+    Value: !GetAtt DevOpsSecondaryAccountRole.Arn
