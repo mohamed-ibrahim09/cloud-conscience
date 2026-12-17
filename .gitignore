@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+dist/
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.auto.tfvars
+out.json
+.env
+raw/
+infra/terraform/imports.tf
