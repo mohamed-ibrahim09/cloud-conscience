@@ -14,9 +14,9 @@ aws cloudformation deploy --stack-name cloud-conscience-ops-agent \
   --parameter-overrides ReportBucket=<your report bucket> --region us-east-1
 ```
 
-[`infra/ops-agent-review.yaml`](../infra/cloudformation/ops-agent-review.yaml) adds a skill, a small custom agent and a weekly trigger. Every seven days the agent reads the scanner's report, checks the top ten findings against the live account, compares my dollar estimates to the real bill, and tells me which findings are confirmed, already gone, or something it could not check. I told it to only read, and its role has an explicit deny on opening support cases. Its AWS-managed policy is broader than read-only, see [PRODUCTION.md](PRODUCTION.md).
+[`infra/ops-agent-review.yaml`](../infra/cloudformation/ops-agent-review.yaml) adds a skill, a small custom agent and a weekly trigger. Every Monday at 07:00 UTC, an hour after the scan, the agent reads the scanner's report, checks the top ten findings against the live account, compares my dollar estimates to the real bill, and tells me which findings are confirmed, already gone, or something it could not check. I told it to only read, and its role has an explicit deny on opening support cases. Its AWS-managed policy is broader than read-only, see [PRODUCTION.md](PRODUCTION.md).
 
-I turned that on on December 18 and it has not run yet, so I do not know how good it is. The DevOps agent bills per second of work and nothing while idle, and there is a free trial for new customers. I will put a real number here after the first run.
+The review itself has not finished a run yet, so I do not know how good it is. I first created the reviewer without its `use_aws` tool, which it needs to read the report. The template has it now. The DevOps agent bills per second of work and nothing while idle, and there is a free trial for new customers. I will put a real number here after the first run.
 
 ## The FinOps agent
 
@@ -56,11 +56,13 @@ After the first two rounds I had a list of what was missing, so I built it.
 
 **Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand. I tested it by forcing one of my own alarms. The agent started within seconds, worked for about two and a half minutes ($1.25 at list price), and said it was a manual test and nothing was broken, which was right.
 
-**A map of the account.** Both agents now read `agents/environment.md`, which says what is a lab, who owns it, and what only looks idle. That is the file that would have stopped my bad endpoint advice.
+**A map of the account.** Both agents now get `agents/environment.md`, the DevOps agent from S3 and the FinOps agent inside its uploaded file. It says what is a lab, who owns it, and what only looks idle. That is the file that would have stopped my bad endpoint advice.
 
-**Fresh context.** The scanner rewrites `agents/finops-context.md` on every run with cost findings only, and the FinOps agent's role may read just that folder.
+**Fresh context, half solved.** The scanner rewrites `agents/finops-context.md` on every run with cost findings only. I gave the FinOps agent permission to read it, and it still said no: it reads bucket settings, never what is inside. I found no upload API either, so I took the permission back and I upload the file by hand when owners or labs change. Delete the old copy when you do. With two files of the same name it read the old one, bad advice included.
 
-**A report card.** The weekly review ends with one verdict per finding. The scanner reads it back and the email shows the score.
+**Cost spikes.** In the agent's web app I created an automation in plain words: when Cost Anomaly Detection finds something over $20, find the cause and who did it, and write it down there. The trigger cannot filter by amount, so every anomaly starts a run and the small ones stop after one line. No anomaly has fired it yet.
+
+**A report card.** The weekly review ends with one verdict per finding. The scanner reads it back and the next weekly email shows the score.
 
 **A cost guard.** [`ops-agent-cost-guard.yaml`](../infra/cloudformation/ops-agent-cost-guard.yaml) has a monthly budget and a daily alarm on billed seconds. It only sends email, it does not stop anything.
 
@@ -81,4 +83,4 @@ The FinOps agent is deleted from its page in the console, and its two roles go w
 
 ## Caveats
 
-Both agents are generative AI and AWS says so on every page, so check before you act. The FinOps agent is a preview and may change. I asked the FinOps agent two questions and the DevOps agent none. This is a comparison, not a benchmark.
+Both agents are generative AI and AWS says so on every page, so check before you act. The FinOps agent is a preview and may change. I asked the FinOps agent a handful of questions, and the DevOps agent has done one real investigation. This is a comparison, not a benchmark.

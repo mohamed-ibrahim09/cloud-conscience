@@ -46,7 +46,7 @@ EventBridge (Mondays) ──> Lambda (read-only role)
 
 CloudWatch alarm ──> EventBridge ──> Lambda (monthly limit) ──> AWS DevOps agent investigates
 AWS DevOps agent ──every 7 days──> reads s3://<bucket>/latest/ ──> checks the top findings against the live account
-AWS FinOps agent ──reads──> s3://<bucket>/agents/finops-context.md (cost findings only, rewritten every run)
+AWS FinOps agent ──reads──> finops-context.md (cost findings only, written to S3 every run, uploaded by hand)
 ```
 
 The part I like most is the loop between the two sides. The FinOps agent cannot read my S3 bucket, so I gave it a cost-only copy of the report as a context file and asked what was still costing money. It checked billing and the live account, confirmed all eleven findings, and then told me one of my recommendations was wrong. That is the whole point of having two independent opinions.
@@ -157,7 +157,7 @@ The agent cannot read my S3 bucket, so I used its Context files feature and uplo
 ### The DevOps agent, wired in
 ![CloudFormation: the agent space stack and the weekly review stack, both complete](assets/06-cloudformation-stacks.png)
 
-Two stacks: one creates the agent space and lets it read only the `latest/` folder, the other adds a skill, a small custom agent and a trigger that runs every seven days. I switched it on on December 18, so it has not run yet. I will add its first review here.
+Two stacks: one creates the agent space and lets it read only the `latest/` folder, the other adds a skill, a small custom agent and a weekly trigger. I switched it on on December 18, so it has not run yet. I will add its first review here.
 
 ### The report itself
 A sanitized copy of a real report is in [`docs/sample-report.md`](docs/sample-report.md), with account IDs, resource IDs and names redacted and the security findings left out.
