@@ -5,7 +5,11 @@ from .models import CheckError, Finding
 from .registry import REGISTRY, Check
 
 
-def run_all(ctx, regions: list[str], checks: list[Check] | None = None) -> tuple[list[Finding], list[CheckError], int]:
+def run_all(ctx, regions: list[str], checks: list[Check] | None = None,
+            stats: dict | None = None) -> tuple[list[Finding], list[CheckError], int]:
+    # stats (optional) is filled in place: {lens: {"checks": distinct checks that ran, "runs": executions}}
+    # so the report can say "Ops: 5 checks, 0 findings" instead of just "Nothing found".
+    ids: dict[str, set] = {}
     findings: list[Finding] = []
     errors: list[CheckError] = []
     executed = 0
@@ -18,8 +22,14 @@ def run_all(ctx, regions: list[str], checks: list[Check] | None = None) -> tuple
             try:
                 findings.extend(c.fn(ctx, region))
                 executed += 1
+                ids.setdefault(c.lens, set()).add(c.id)
+                if stats is not None:
+                    stats.setdefault(c.lens, {"checks": 0, "runs": 0})["runs"] += 1
             except Exception as e:  # noqa: BLE001 - a failing check must not stop the others
                 code = getattr(e, "response", {}).get("Error", {}).get("Code", type(e).__name__)
                 errors.append(CheckError(c.id, region, f"{code}: {str(e)[:160]}"))
+    if stats is not None:
+        for lens, s_ in ids.items():
+            stats[lens]["checks"] = len(s_)
     findings.sort(key=lambda f: f.score(), reverse=True)
     return findings, errors, executed

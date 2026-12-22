@@ -1,0 +1,155 @@
+# when a cloudwatch alarm goes off, ask the AWS DevOps agent to investigate it.
+# deploy once in every region that has alarms. the agent space itself stays in AgentSpaceRegion.
+# there is a hard monthly limit, because every investigation costs money (about $4 for 8 minutes).
+# the agent only investigates. nothing here can change a resource.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: cloud-conscience - CloudWatch alarms start AWS DevOps agent investigations
+
+Parameters:
+  AgentSpaceId:
+    Type: String
+  AgentSpaceRegion:
+    Type: String
+    Default: us-east-1
+  MaxPerMonth:
+    Type: Number
+    Default: 5
+    Description: stop asking for investigations after this many in a calendar month (all regions together)
+  IgnorePrefix:
+    Type: String
+    Default: Appstream2-
+    Description: alarms starting with this are skipped (autoscaling alarms fire all the time)
+  ScannerFunctionName:
+    Type: String
+    Default: ''
+    Description: if set, also creates an alarm on errors of the scanner lambda
+
+Conditions:
+  WatchScanner: !Not [!Equals [!Ref ScannerFunctionName, '']]
+
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: AskTheAgent
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [aidevops:CreateBacklogTask, aidevops:ListBacklogTasks]
+                Resource: !Sub arn:aws:aidevops:${AgentSpaceRegion}:${AWS::AccountId}:agentspace/${AgentSpaceId}
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/cloud-conscience-alarm-to-agent
+      RetentionInDays: 14
+
+  Function:
+    Type: AWS::Lambda::Function
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: cloud-conscience-alarm-to-agent
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt Role.Arn
+      Timeout: 60
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          SPACE: !Ref AgentSpaceId
+          SPACE_REGION: !Ref AgentSpaceRegion
+          MAX_PER_MONTH: !Ref MaxPerMonth
+      Code:
+        ZipFile: |
+          import json, os, urllib.request
+          from datetime import datetime, timedelta, timezone
+          import botocore.session
+          from botocore.auth import SigV4Auth
+          from botocore.awsrequest import AWSRequest
+
+          SPACE, REGION = os.environ["SPACE"], os.environ["SPACE_REGION"]
+
+          def call(path, body):
+              # the runtime's boto3 has no devops-agent client yet, so sign the request by hand
+              url = f"https://dp.aidevops.{REGION}.api.aws/backlog/agent-space/{SPACE}{path}"
+              r = AWSRequest("POST", url, data=json.dumps(body), headers={"Content-Type": "application/json"})
+              SigV4Auth(botocore.session.get_session().get_credentials(), "aidevops", REGION).add_auth(r)
+              req = urllib.request.Request(url, data=r.body, headers=dict(r.headers), method="POST")
+              with urllib.request.urlopen(req, timeout=20) as f:
+                  return json.loads(f.read())
+
+          def when(t):
+              v = t["createdAt"]
+              if isinstance(v, (int, float)):
+                  return datetime.fromtimestamp(v, timezone.utc)
+              return datetime.fromisoformat(v.replace("Z", "+00:00"))
+
+          def handler(event, context):
+              d = event["detail"]
+              title = f"CloudWatch alarm: {d['alarmName']} ({event['region']})"
+              now = datetime.now(timezone.utc)
+              month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+              tasks = call("/tasks/list", {"limit": 100, "sortField": "CREATED_AT", "order": "DESC"})["tasks"]
+              mine = [t for t in tasks if t["taskType"] == "INVESTIGATION" and when(t) >= month]
+              if len(mine) >= int(os.environ["MAX_PER_MONTH"]):
+                  print(f"monthly limit reached, not investigating {title}")
+                  return {"started": False, "why": "monthly limit"}
+              if any(t["title"] == title and now - when(t) < timedelta(hours=12) for t in mine):
+                  print(f"already looked at in the last 12 hours: {title}")
+                  return {"started": False, "why": "duplicate"}
+              r = call("/tasks", {"taskType": "INVESTIGATION", "priority": "HIGH", "title": title,
+                                  "description": json.dumps({"region": event["region"], "state": d.get("state"),
+                                      "configuration": d.get("configuration"),
+                                      "rule": "Investigate and report only. Do not change, stop or delete anything."})})
+              t = r.get("task", r)
+              print(f"started {t.get('taskId')} for {title}")
+              return {"started": True, "taskId": t.get("taskId")}
+
+  Rule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: CloudWatch alarms that go into ALARM, sent to the DevOps agent
+      EventPattern:
+        source: [aws.cloudwatch]
+        detail-type: [CloudWatch Alarm State Change]
+        detail:
+          alarmName:
+            - anything-but: {prefix: !Ref IgnorePrefix}
+          state: {value: [ALARM]}
+      Targets:
+        - Id: agent
+          Arn: !GetAtt Function.Arn
+
+  Permission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Rule.Arn
+
+  ScannerErrors:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WatchScanner
+    Properties:
+      AlarmName: cloud-conscience-scanner-errors
+      AlarmDescription: the weekly scanner lambda failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref ScannerFunctionName}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching

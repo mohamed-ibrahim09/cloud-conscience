@@ -38,14 +38,15 @@ I wanted something that would nag me about this every week, the way a conscience
 
 ```text
 EventBridge (Mondays) ──> Lambda (read-only role)
-                           1. Check      31 plain Python checks across 4 regions (a failing check never stops the rest)
+                           1. Check      32 plain Python checks across 4 regions (a failing check never stops the rest)
                            2. Rank       estimated dollars + severity, biggest first
                            3. Compare    read last week's latest/findings.json: what is new, what is gone
                            4. Summarise  Bedrock, Claude Haiku 5.5 (falls back to a template if the call fails)
-                           5. Deliver    S3 reports/<date>/ and latest/, plus an SNS email
+                           5. Deliver    S3 reports/<date>/ and latest/, plus an HTML email (SES, or plain text through SNS)
 
+CloudWatch alarm ──> EventBridge ──> Lambda (monthly limit) ──> AWS DevOps agent investigates
 AWS DevOps agent ──every 7 days──> reads s3://<bucket>/latest/ ──> checks the top findings against the live account
-AWS FinOps agent <── context file (a cost-only copy of the report) ── "which of these are still costing money?"
+AWS FinOps agent ──reads──> s3://<bucket>/agents/finops-context.md (cost findings only, rewritten every run)
 ```
 
 The part I like most is the loop between the two sides. The FinOps agent cannot read my S3 bucket, so I gave it a cost-only copy of the report as a context file and asked what was still costing money. It checked billing and the live account, confirmed all eleven findings, and then told me one of my recommendations was wrong. That is the whole point of having two independent opinions.
@@ -54,7 +55,7 @@ The part I like most is the loop between the two sides. The FinOps agent cannot 
 
 ## 🔑 Key Features
 
-### 🔎 31 plain checks, no magic
+### 🔎 32 plain checks, no magic
 Idle NAT gateways, volumes nobody uses, Elastic IPs, interface VPC endpoints, Client VPN endpoints, log groups that never expire, WorkSpaces, QuickSight seats, open security groups, missing alarms, and more. Each finding carries a rough dollar amount, a severity and a Well-Architected pillar. The checks are ordinary Python functions that call read-only APIs, so the same account gives the same answer every time.
 
 ### 🧠 The model explains, it never finds
@@ -65,6 +66,15 @@ Every run reads the previous `latest/findings.json` and reports how many finding
 
 ### 🤝 Checked by AWS's own agents
 The FinOps agent reproduced my $382.00 total exactly and spotted that most of the VPC line was a **Client VPN endpoint billed for 738 hours** that I had blamed on NAT gateways. My scanner had no check for that, so now it does. The DevOps agent reads `latest/` every week and verifies the top findings.
+
+### 🚨 Alarms start an investigation
+When a CloudWatch alarm goes off, the DevOps agent gets asked to look into it. There is a hard limit on investigations per month, repeats within 12 hours are skipped, and autoscaling alarms are ignored, because every investigation costs money.
+
+### 🧾 The agents get a report card
+Every review ends with a verdict per finding: confirmed, gone, unverified or wrong. The weekly email shows the score, plus how many minutes the DevOps agent worked this month and what that costs.
+
+### 🗺️ One file that explains the account
+`agents/environment.md` says what each thing is for and who owns it. Both agents read it, so a lab does not get reported as waste. The real file stays in a private bucket. [`docs/environment.example.md`](docs/environment.example.md) shows the shape.
 
 ### 🛡️ Safe by design
 | Control | How it works |
@@ -167,7 +177,7 @@ A sanitized copy of a real report is in [`docs/sample-report.md`](docs/sample-re
 
 ## 💰 What It Costs
 
-About **ten cents a month**, almost all of it Cost Explorer API calls at a cent each. The Lambda runs about 35 seconds at 256 MB, which I measured. The model adds a little more, and I have not looked up Haiku 5.5's price yet. The FinOps agent is free in preview. The DevOps agent bills per second of work and nothing while idle, with a free trial for new customers, and I will put a real number here after its first review.
+About **ten cents a month**, almost all of it Cost Explorer API calls at a cent each. The Lambda runs about 35 seconds at 256 MB, which I measured. The model adds a little more, and I have not looked up Haiku 5.5's price yet. The FinOps agent is free in preview. The DevOps agent is the only part that can get expensive: $0.0083 per second of work, so about 50 cents a minute, and nothing while idle. New customers get two free months. After that, a five minute weekly review is about $11 a month, and each alarm investigation is about $4 at AWS's own eight minute average. The limit here is five a month, so the worst case is roughly $30. A budget and a daily alarm warn me before that.
 
 ---
 

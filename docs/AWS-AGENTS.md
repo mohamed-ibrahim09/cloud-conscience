@@ -48,6 +48,22 @@ And it told me I was wrong about something. My advice for the three VPC endpoint
 
 Things it could not check: which WAF ACL the bill belongs to and which Resilience Hub apps I am paying for (I never gave it permission to list either), and cost per resource, which needs a setting I have not turned on.
 
+## Round three: making them better
+
+After the first two rounds I had a list of what was missing, so I built it.
+
+**Data.** I turned on Compute Optimizer and Cost Optimization Hub, both free, and gave the FinOps agent's role the reads it had complained about: WAF ACLs, Resilience Hub apps, Client VPN endpoints.
+
+**Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand.
+
+**A map of the account.** Both agents now read `agents/environment.md`, which says what is a lab, who owns it, and what only looks idle. That is the file that would have stopped my bad endpoint advice.
+
+**Fresh context.** The scanner rewrites `agents/finops-context.md` on every run with cost findings only, and the FinOps agent's role may read just that folder.
+
+**A report card.** The weekly review ends with one verdict per finding. The scanner reads it back and the email shows the score.
+
+**A cost guard.** [`ops-agent-cost-guard.yaml`](../infra/cloudformation/ops-agent-cost-guard.yaml) has a monthly budget and a daily alarm on billed seconds. It only sends email, it does not stop anything.
+
 ## So who is better
 
 Neither, they are good at different things. The agent explains why a month cost what it cost and reasons about things like "this probably belongs to that". The scanner knows what exists right now, runs on a schedule for a few cents, and is the same every week. The agent corrected my scanner twice (the missing check and the bad advice) and the scanner gave the agent something concrete to verify. That is the loop I want to keep.
@@ -56,6 +72,8 @@ Neither, they are good at different things. The agent explains why a month cost 
 
 ```bash
 aws cloudformation delete-stack --stack-name cloud-conscience-ops-review --region us-east-1
+aws cloudformation delete-stack --stack-name cloud-conscience-ops-alarms --region us-east-1
+aws cloudformation delete-stack --stack-name cloud-conscience-ops-cost-guard --region us-east-1
 aws cloudformation delete-stack --stack-name cloud-conscience-ops-agent --region us-east-1
 ```
 

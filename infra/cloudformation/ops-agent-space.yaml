@@ -52,7 +52,9 @@ Resources:
                 Effect: Allow
                 Action:
                   - s3:GetObject
-                Resource: !Sub arn:aws:s3:::${ReportBucket}/latest/*
+                Resource:
+                  - !Sub arn:aws:s3:::${ReportBucket}/latest/*
+                  - !Sub arn:aws:s3:::${ReportBucket}/agents/*
         - PolicyName: AllowCreateServiceLinkedRoles
           PolicyDocument:
             Version: '2012-10-17'

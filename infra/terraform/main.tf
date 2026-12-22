@@ -98,12 +98,27 @@ data "aws_iam_policy_document" "extra" {
   statement {
     sid       = "WriteReports"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.reports.arn}/reports/*", "${aws_s3_bucket.reports.arn}/latest/*"]
+    resources = ["${aws_s3_bucket.reports.arn}/reports/*", "${aws_s3_bucket.reports.arn}/latest/*", "${aws_s3_bucket.reports.arn}/agents/*"]
   }
   statement {
     sid       = "ReadPreviousRun"
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.reports.arn}/latest/*"]
+    resources = ["${aws_s3_bucket.reports.arn}/latest/*", "${aws_s3_bucket.reports.arn}/agents/*"]
+  }
+  statement {
+    sid       = "ReadAgentReviews"
+    actions   = ["aidevops:ListBacklogTasks", "aidevops:ListJournalRecords"]
+    resources = ["arn:aws:aidevops:${var.home_region}:${local.account_id}:agentspace/*"]
+  }
+  statement {
+    sid       = "SendTheEmail"
+    actions   = ["ses:SendEmail"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.mail_from != "" ? var.mail_from : "not-set@example.com"]
+    }
   }
   statement {
     sid       = "PublishReport"
@@ -152,7 +167,7 @@ resource "aws_lambda_function" "agent" {
   filename                       = data.archive_file.code.output_path
   source_code_hash               = data.archive_file.code.output_base64sha256
   timeout                        = 300
-  memory_size                    = 256
+  memory_size                    = 512
   reserved_concurrent_executions = 1 # cannot fan out and run up a bill
 
   environment {
@@ -163,7 +178,11 @@ resource "aws_lambda_function" "agent" {
       SNS_TOPIC_ARN  = aws_sns_topic.report.arn
       MODEL_ID       = var.model_id
       ENABLE_LLM     = tostring(var.enable_llm)
-      MAX_LLM_TOKENS = "2500"
+      MAX_LLM_TOKENS = "4000"
+      MAIL_FROM      = var.mail_from
+      MAIL_TO        = var.mail_from != "" ? var.alert_email : ""
+      MAIL_REGION    = var.mail_region
+      AGENT_SPACE_ID = var.agent_space_id
       ENABLED        = "true" # kill switch: set to "false" to make runs no-ops
     }
   }

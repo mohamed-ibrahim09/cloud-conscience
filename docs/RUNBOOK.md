@@ -46,6 +46,8 @@ Bucket `cloud-conscience-reports-<account id>`. `latest/` is always the newest r
 
 ## Turning it off
 
+- stop alarms from starting investigations: disable the rule in the `cloud-conscience-ops-alarms` stack, or set `MaxPerMonth=0`
+- pause the weekly agent review: set `TriggerStatus=Inactive` on `cloud-conscience-ops-review`
 - stop the schedule: `terraform apply -var schedule_enabled=false`, or disable the `cloud-conscience-weekly` rule
 - make runs do nothing: set `ENABLED=false` on the function
 - skip only the model: `ENABLE_LLM=false`

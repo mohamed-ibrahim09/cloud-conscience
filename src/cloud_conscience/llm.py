@@ -7,14 +7,26 @@ import json
 SYSTEM = (
     "You are a pragmatic cloud cost and architecture reviewer writing for the account owner. "
     "Use ONLY the findings JSON you are given. Never invent resources, prices or numbers. "
-    "Write: (1) a 3-sentence executive summary, (2) the top 5 actions in priority order, each with the "
-    "resource id, the monthly dollar estimate if given, and the exact next step. Plain language, no hype. Keep the whole answer under 250 words."
+    "Write three short sentences and nothing else: what matters most this week, what is driving the cost, and what "
+    "can wait. No headings, no lists, no markdown, no resource ids, under 70 words. Simple English. "
+    "Rules: rank security risk first, then dollars. Rows with check_id FIN-014 are month-over-month INCREASES in "
+    "run-rate and FIN-017 is spend that is in use, neither is waste, so say that. When a row's detail names the cause "
+    "(usage types, instance names, owners) state the cause instead of telling the reader to investigate. "
+    "Rows can cover several resources: treat each row as one action. This tool is read-only and never changes "
+    "anything itself, so never imply that it will."
 )
 
 
 def compact(findings, limit: int = 25) -> list[dict]:
     keep = ("check_id", "lens", "pillar", "severity", "title", "resource", "region", "est_monthly_usd", "fix")
-    return [{k: f.to_dict()[k] for k in keep} for f in findings[:limit]]
+    rows = []
+    for f in findings[:limit]:
+        d = f.to_dict()
+        row = {k: d[k] for k in keep}
+        if f.check_id in ("FIN-014", "FIN-017") and f.detail:
+            row["detail"] = f.detail[:600]  # the drill-down is the useful part, keep it
+        rows.append(row)
+    return rows
 
 
 def extract_text(resp: dict) -> str:

@@ -6,10 +6,12 @@ import time
 
 class Context:
     def __init__(self, home_region: str = "us-east-1", deadline: float | None = None,
-                 session=None, required_tags: tuple[str, ...] = ("Owner", "Project")):
+                 session=None, required_tags: tuple[str, ...] = ("Owner", "Project"),
+                 regions: tuple[str, ...] = ()):
         self.home_region = home_region
         self.deadline = deadline  # epoch seconds; checks stop starting after this
         self.required_tags = required_tags
+        self.regions = tuple(regions)  # lets global checks (e.g. cost drill-down) look across regions
         self._session = session
         self._clients: dict = {}
         self._account: str | None = None

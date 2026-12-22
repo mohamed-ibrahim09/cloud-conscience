@@ -17,6 +17,10 @@ class Config:
     bedrock_region: str = "us-east-1"
     max_tokens: int = 2500
     required_tags: tuple[str, ...] = ("Owner", "Project")
+    mail_from: str = ""  # set both to send the html email through SES, otherwise plain text goes to SNS
+    mail_to: str = ""
+    mail_region: str = ""
+    agent_space_id: str = ""
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -33,4 +37,8 @@ class Config:
             bedrock_region=e.get("BEDROCK_REGION", "us-east-1"),
             max_tokens=int(e.get("MAX_LLM_TOKENS", "2500")),
             required_tags=tuple(t for t in e.get("REQUIRED_TAGS", "Owner,Project").split(",") if t),
+            mail_from=e.get("MAIL_FROM", ""),
+            mail_to=e.get("MAIL_TO", ""),
+            mail_region=e.get("MAIL_REGION", ""),
+            agent_space_id=e.get("AGENT_SPACE_ID", ""),
         )

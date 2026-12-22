@@ -1,0 +1,69 @@
+# tells you before the DevOps agent gets expensive. it only sends email, it does not stop anything.
+# budget: real billed dollars (updates a few times a day). alarm: billed seconds today (updates fast).
+AWSTemplateFormatVersion: '2010-09-09'
+Description: cloud-conscience - cost guard for the AWS DevOps agent
+
+Parameters:
+  AgentSpaceId:
+    Type: String
+  AlertEmail:
+    Type: String
+  AlertTopicArn:
+    Type: String
+  MonthlyLimitUsd:
+    Type: Number
+    Default: 30
+  DailySeconds:
+    Type: Number
+    Default: 1800
+    Description: 1800 seconds is 30 minutes of agent work, about $15 at $0.0083 a second
+
+Resources:
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: cloud-conscience-devops-agent
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyLimitUsd, Unit: USD}
+        CostFilters: {Service: [AWSDevOpsAgent]}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 90, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  BusyDay:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: cloud-conscience-devops-agent-busy-day
+      AlarmDescription: the DevOps agent worked more than expected today, check what started it
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: !Ref DailySeconds
+      EvaluationPeriods: 1
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+      Metrics:
+        - Id: total
+          Expression: FILL(inv, 0) + FILL(eva, 0) + FILL(chat, 0)
+          Label: billed agent seconds today
+          ReturnData: true
+        - Id: inv
+          ReturnData: false
+          MetricStat:
+            Metric: {Namespace: AWS/AIDevOps, MetricName: ConsumedInvestigationTime, Dimensions: [{Name: AgentSpaceUUID, Value: !Ref AgentSpaceId}]}
+            Period: 86400
+            Stat: Sum
+        - Id: eva
+          ReturnData: false
+          MetricStat:
+            Metric: {Namespace: AWS/AIDevOps, MetricName: ConsumedEvaluationTime, Dimensions: [{Name: AgentSpaceUUID, Value: !Ref AgentSpaceId}]}
+            Period: 86400
+            Stat: Sum
+        - Id: chat
+          ReturnData: false
+          MetricStat:
+            Metric: {Namespace: AWS/AIDevOps, MetricName: ConsumedOnDemandTime, Dimensions: [{Name: AgentSpaceUUID, Value: !Ref AgentSpaceId}]}
+            Period: 86400
+            Stat: Sum

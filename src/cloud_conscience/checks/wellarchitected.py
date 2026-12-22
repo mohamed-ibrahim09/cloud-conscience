@@ -128,12 +128,31 @@ def ebs_default_encryption(ctx, region):
                "Enable EBS encryption by default (free, per region).")]
 
 
+def region_has_workloads(ctx, region) -> bool:
+    # read-only and best effort: any running instance, EKS cluster or RDS instance counts as a real workload
+    probes = (
+        lambda: ctx.client("ec2", region).describe_instances(
+            Filters=[{"Name": "instance-state-name", "Values": ["running"]}], MaxResults=5)["Reservations"],
+        lambda: ctx.client("eks", region).list_clusters(maxResults=1)["clusters"],
+        lambda: ctx.client("rds", region).describe_db_instances(MaxRecords=20)["DBInstances"],
+    )
+    for probe in probes:
+        try:
+            if probe():
+                return True
+        except Exception:  # noqa: BLE001 - a probe we may not be allowed to run is just "unknown"
+            continue
+    return False
+
+
 @check("SEC-008", "well-architected", "security")
 def guardduty(ctx, region):
     if ctx.client("guardduty", region).list_detectors()["DetectorIds"]:
         return []
-    return [_f("SEC-008", "security", "low", "GuardDuty is not enabled", region, region,
-               "No managed threat detection. Tradeoff: GuardDuty has a 30-day free trial, then usage-based cost.",
+    busy = region_has_workloads(ctx, region)
+    return [_f("SEC-008", "security", "low" if busy else "info", "GuardDuty is not enabled", region, region,
+               "No managed threat detection. Tradeoff: GuardDuty has a 30-day free trial, then usage-based cost. "
+               + ("This region runs workloads." if busy else "This region looks empty (no EC2, EKS or RDS)."),
                "Enable it in regions that run real workloads; skip empty sandboxes to save money.")]
 
 

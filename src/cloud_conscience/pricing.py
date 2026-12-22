@@ -19,3 +19,7 @@ LOG_GB_MONTH = 0.03
 
 EBS_GB_MONTH = {"gp2": 0.10, "gp3": 0.08, "io1": 0.125, "io2": 0.125,
                 "st1": 0.045, "sc1": 0.015, "standard": 0.05}
+
+# approximate regional multipliers on the us-east-1 numbers above (rounded; only used to rank things)
+VPCE_REGION_FACTOR = {"eu-central-1": 1.2, "eu-west-1": 1.1}  # $0.012/h and $0.011/h vs $0.010/h
+NAT_REGION_FACTOR = {"eu-central-1": 1.16, "eu-west-1": 1.07}  # $0.052/h and $0.048/h vs $0.045/h

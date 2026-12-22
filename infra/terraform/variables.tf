@@ -59,3 +59,21 @@ variable "self_budget_usd" {
   type    = number
   default = 5
 }
+
+variable "mail_from" {
+  type        = string
+  default     = ""
+  description = "An address or domain identity verified in SES. Empty means plain text email through SNS."
+}
+
+variable "mail_region" {
+  type        = string
+  default     = "us-east-1"
+  description = "The region where mail_from is verified."
+}
+
+variable "agent_space_id" {
+  type        = string
+  default     = ""
+  description = "AWS DevOps agent space id, so the email can show agent scores and usage. Optional."
+}

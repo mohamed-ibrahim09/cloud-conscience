@@ -44,7 +44,7 @@ def nat_gateways(ctx, region):
     out = []
     for page in ctx.pages(ec2, "describe_nat_gateways", Filter=[{"Name": "state", "Values": ["available"]}]):
         for n in page["NatGateways"]:
-            out.append(_f("FIN-003", "NAT gateway running", n["NatGatewayId"], region, P.NAT_MONTH,
+            out.append(_f("FIN-003", "NAT gateway running", n["NatGatewayId"], region, P.NAT_MONTH * P.NAT_REGION_FACTOR.get(region, 1.0),
                           f"In {n['VpcId']}. Billed hourly plus $0.045/GB processed.",
                           "Delete if idle, use VPC gateway endpoints for S3/DynamoDB, "
                           "or share one NAT per VPC in non-prod."))
@@ -61,7 +61,8 @@ def interface_endpoints(ctx, region):
             azs = max(len(e.get("SubnetIds", [])), 1)
             made = str(e.get("CreationTimestamp", ""))[:10] or "unknown date"
             out.append(_f("FIN-004", f"Interface VPC endpoint ({e['ServiceName'].split('.')[-1]})",
-                          e["VpcEndpointId"], region, azs * P.VPCE_ENI_MONTH,
+                          e["VpcEndpointId"], region,
+                          azs * P.VPCE_ENI_MONTH * P.VPCE_REGION_FACTOR.get(region, 1.0),
                           f"{azs} AZ(s), created {made}, billed hourly per AZ plus data processed.",
                           "Check what uses it before deleting. SSM endpoints are often how Session Manager "
                           "reaches instances with no public IP."))
@@ -241,6 +242,77 @@ def top_movers(prev: dict[str, float], cur: dict[str, float], prev_days: int, cu
     return rows[:top]
 
 
+# usage-type prefixes Cost Explorer puts in front of a usage type, so we can name the region
+USAGE_REGION = {"USE1": "us-east-1", "USE2": "us-east-2", "USW1": "us-west-1", "USW2": "us-west-2",
+                "EU": "eu-west-1", "EUC1": "eu-central-1", "EUW2": "eu-west-2", "EUW3": "eu-west-3",
+                "EUN1": "eu-north-1", "APS1": "ap-southeast-1", "APN1": "ap-northeast-1"}
+
+
+def describe_usage_type(usage_type: str) -> str:
+    # "EUC1-BoxUsage:t3.medium" -> "BoxUsage:t3.medium (eu-central-1)"; no prefix means us-east-1
+    head, sep, rest = usage_type.partition("-")
+    if sep and head in USAGE_REGION:
+        return f"{rest} ({USAGE_REGION[head]})"
+    return f"{usage_type} (us-east-1)"
+
+
+def usage_drilldown(ctx, svc: str, start, end, top: int = 3, min_usd: float = 0.5) -> list[tuple[str, float]]:
+    # read-only: Cost Explorer, one service, grouped by usage type. names what the money was spent on.
+    ce = ctx.client("ce", "us-east-1")
+    resp = ce.get_cost_and_usage(TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+                                 Granularity="MONTHLY", Metrics=["UnblendedCost"],
+                                 Filter={"Dimensions": {"Key": "SERVICE", "Values": [svc]}},
+                                 GroupBy=[{"Type": "DIMENSION", "Key": "USAGE_TYPE"}])
+    totals: dict[str, float] = {}
+    for t in resp["ResultsByTime"]:
+        for g in t["Groups"]:
+            totals[g["Keys"][0]] = totals.get(g["Keys"][0], 0.0) + float(g["Metrics"]["UnblendedCost"]["Amount"])
+    rows = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    return [(k, v) for k, v in rows[:top] if v >= min_usd]
+
+
+def running_instances(ctx) -> list[dict]:
+    # read-only: every running instance in the scanned regions, with the tags that say whose it is
+    out = []
+    for region in ctx.regions:
+        ec2 = ctx.client("ec2", region)
+        for page in ctx.pages(ec2, "describe_instances",
+                              Filters=[{"Name": "instance-state-name", "Values": ["running"]}]):
+            for r in page["Reservations"]:
+                for i in r["Instances"]:
+                    tags = {t["Key"]: t["Value"] for t in i.get("Tags", [])}
+                    out.append({"id": i["InstanceId"], "type": i["InstanceType"], "region": region,
+                                "since": str(i.get("LaunchTime", ""))[:10],
+                                "name": tags.get("Name", "-"),
+                                "owner": tags.get("Owner") or tags.get("CreatedBy") or tags.get("Creator") or "-",
+                                "os": "Windows" if "windows" in str(i.get("PlatformDetails", "")).lower() else "Linux"})
+    return out
+
+
+EC2_COMPUTE = "Amazon Elastic Compute Cloud - Compute"
+
+
+def drilldown_text(ctx, svc: str, start, end) -> str:
+    # best effort. the report must still go out if any part of the drill-down is not permitted
+    parts = []
+    try:
+        rows = usage_drilldown(ctx, svc, start, end)
+        if rows:
+            parts.append("Top usage this month: " + "; ".join(f"{describe_usage_type(k)} ${v:,.2f}" for k, v in rows) + ".")
+    except Exception:  # noqa: BLE001
+        pass
+    if svc == EC2_COMPUTE:
+        try:
+            inst = running_instances(ctx)
+            if inst:
+                parts.append("Running now: " + "; ".join(
+                    f"{i['name']} ({i['id']}, {i['type']} {i['os']}, {i['region']}, since {i['since']}, owner {i['owner']})"
+                    for i in inst[:8]) + ".")
+        except Exception:  # noqa: BLE001
+            pass
+    return " ".join(parts)
+
+
 @check("FIN-014", "finops", PILLAR, scope="global")
 def cost_movers(ctx, region):
     ce = ctx.client("ce", "us-east-1")
@@ -264,10 +336,16 @@ def cost_movers(ctx, region):
     prev = by_service(prev_start, prev_end)
     cur = by_service(this_start, today)
     movers = top_movers(prev, cur, (prev_end - prev_start).days, (today - this_start).days)
-    return [_f("FIN-014", f"Cost climbing: {svc}", svc, "global", c - p,
-               f"Run-rate ${p:.0f}/mo last month -> ${c:.0f}/mo this month (Cost Explorer).",
-               "Open Cost Explorer for this service and trace it to a resource.")
-            for svc, p, c in movers]
+    out = []
+    for svc, p, c in movers:
+        why = drilldown_text(ctx, svc, this_start, today + timedelta(days=1))
+        out.append(_f("FIN-014", f"Cost climbing: {svc}", svc, "global", c - p,
+                      f"Run-rate ${p:.0f}/mo last month -> ${c:.0f}/mo this month (Cost Explorer). "
+                      f"The dollar figure is the month-over-month increase, not a resource price. {why}".strip(),
+                      "If this is intended (labs, new workload), no action. Otherwise stop or right-size the "
+                      "resources named above." if why else
+                      "Open Cost Explorer for this service and trace it to a resource."))
+    return out
 
 
 @check("FIN-015", "finops", PILLAR)
@@ -308,3 +386,23 @@ def client_vpn_endpoints(ctx, region):
                               f"{len(nets)} association(s), billed hourly whether or not anyone connects.",
                               "Delete the endpoint, or disassociate subnets when nobody needs the VPN."))
     return out
+
+
+@check("FIN-017", "finops", PILLAR)
+def public_ipv4_in_use(ctx, region):
+    # since 2024 AWS bills every public IPv4 address, attached or not. idle ones are FIN-002, this is the in-use half.
+    ec2 = ctx.client("ec2", region)
+    ids = []
+    for page in ctx.pages(ec2, "describe_instances",
+                          Filters=[{"Name": "instance-state-name", "Values": ["running"]}]):
+        for r in page["Reservations"]:
+            for i in r["Instances"]:
+                if i.get("PublicIpAddress"):
+                    ids.append(i["InstanceId"])
+    if not ids:
+        return []
+    return [_f("FIN-017", f"Public IPv4 on {len(ids)} running instance(s)", f"public-ipv4:{region}", region,
+               len(ids) * P.EIP_IDLE_MONTH,
+               f"In-use public IPv4 addresses are billed too: {', '.join(ids[:5])}{' ...' if len(ids) > 5 else ''}.",
+               "Only worth acting on for instances that do not need to be internet-facing "
+               "(private subnet + SSM Session Manager, or a load balancer).", "info")]

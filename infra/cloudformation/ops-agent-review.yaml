@@ -34,15 +34,24 @@ Resources:
 
             Use this when asked to review the weekly cost, ops and architecture scan.
 
-            1. Read s3://${ReportBucket}/latest/report.md and s3://${ReportBucket}/latest/findings.json.
+            1. Read s3://${ReportBucket}/agents/environment.md first. It says what each thing is for and who owns it.
+               Never call something waste if that file explains it.
+            2. Read s3://${ReportBucket}/latest/report.md and s3://${ReportBucket}/latest/findings.json.
                They are written every Monday by a read-only scanner. Findings are estimates from list prices.
-            2. Take the ten findings with the highest score. For each one, check with read-only calls whether the
-               resource still exists and is still wasteful or risky right now.
-            3. Compare the dollar estimates with last month's actual cost for the same service in Cost Explorer.
+            3. Take the ten findings with the highest score. For each one, check with read-only calls whether the
+               resource still exists and is still wasteful or risky right now. Stop after 5 minutes of work.
+            4. Compare the dollar estimates with last month's actual cost for the same service in Cost Explorer.
                Say where the estimate and the bill disagree.
-            4. Label each finding: confirmed, already gone, or could not verify. Explain "could not verify" in
-               one line (usually a missing permission).
-            5. Finish with the three actions that are worth doing first, with the resource id for each.
+            5. Finish with the three actions that are worth doing first, with the resource id for each. Suggest
+               them to the owner, do not do them.
+            6. End your final answer with one fenced block, exactly like this, one row per finding you checked:
+
+               ```verdicts
+               [{"check_id": "FIN-002", "resource": "the resource id", "verdict": "confirmed"}]
+               ```
+
+               verdict is one of: confirmed, gone, unverified, wrong. Use wrong when the finding or its advice
+               is not right for this account.
 
             Never change, stop or delete anything. You only read and report.
 
