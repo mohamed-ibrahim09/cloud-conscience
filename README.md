@@ -157,7 +157,7 @@ The agent cannot read my S3 bucket, so I used its Context files feature and uplo
 ### The DevOps agent, wired in
 ![CloudFormation: the agent space stack and the weekly review stack, both complete](assets/06-cloudformation-stacks.png)
 
-Two stacks: one creates the agent space and lets it read only the `latest/` folder, the other adds a skill, a small custom agent and a weekly trigger. I switched it on on December 18, so it has not run yet. I will add its first review here.
+Two stacks: one creates the agent space and lets it read only the `latest/` folder, the other adds a skill, a small custom agent and a weekly trigger. The first review took 64 billed seconds, about $0.53. Of ten findings it confirmed four, could not check two, and marked four wrong, because my scanner had flagged VPC endpoints and a WAF ACL that are in use.
 
 ### The report itself
 A sanitized copy of a real report is in [`docs/sample-report.md`](docs/sample-report.md), with account IDs, resource IDs and names redacted and the security findings left out.
@@ -177,7 +177,7 @@ A sanitized copy of a real report is in [`docs/sample-report.md`](docs/sample-re
 
 ## 💰 What It Costs
 
-About **ten cents a month**, almost all of it Cost Explorer API calls at a cent each. The Lambda runs about 35 seconds at 256 MB, which I measured. The model adds a little more, and I have not looked up Haiku 5.5's price yet. The FinOps agent is free in preview. The DevOps agent is the only part that can get expensive: $0.0083 per second of work, so about 50 cents a minute, and nothing while idle. New customers get two free months. After that, a five minute weekly review is about $11 a month, and each alarm investigation is about $4 at AWS's own eight minute average. The limit here is five a month, so the worst case is roughly $30. A budget and a daily alarm warn me before that.
+About **ten cents a month**, almost all of it Cost Explorer API calls at a cent each. The Lambda runs about 35 seconds at 256 MB, which I measured. The model adds a little more, and I have not looked up Haiku 5.5's price yet. The FinOps agent is free in preview. The DevOps agent is the only part that can get expensive: $0.0083 per second of work, so about 50 cents a minute, and nothing while idle. New customers get two free months. After that, a weekly review like the first one is about $2.30 a month, and each alarm investigation is about $4 at AWS's own eight minute average. The limit here is five a month, so the worst case is roughly $23. A budget and a daily alarm warn me before that.
 
 ---
 
@@ -196,7 +196,7 @@ About **ten cents a month**, almost all of it Cost Explorer API calls at a cent 
 - **Prices are rough.** They are us-east-1 list prices, and the FinOps agent showed that eu-central-1 interface endpoints cost about 20% more. Good for ranking, not for billing.
 - **One account.** Scanning a whole AWS Organization is the obvious next step: a read-only role in each member account, with the report grouped by account.
 - **The Terraform is validated, not battle-tested.** CI runs `terraform validate`, but I never ran a real `plan` on an empty account, because I deployed the first version with API calls. Read the plan before you apply.
-- **The weekly DevOps review is untried.** It exists and it is scheduled, but I have not seen its output yet.
+- **The scanner sees that something exists, not that it is used.** The first DevOps review marked four of ten findings wrong for that reason. Checking what a WAF ACL is attached to is the next fix.
 - **Next:** write the diff into the email subject, add a check for idle WorkSpaces from usage data, and map findings to individual Well-Architected question IDs.
 
 ---

@@ -16,7 +16,7 @@ aws cloudformation deploy --stack-name cloud-conscience-ops-agent \
 
 [`infra/ops-agent-review.yaml`](../infra/cloudformation/ops-agent-review.yaml) adds a skill, a small custom agent and a weekly trigger. Every Monday at 07:00 UTC, an hour after the scan, the agent reads the scanner's report, checks the top ten findings against the live account, compares my dollar estimates to the real bill, and tells me which findings are confirmed, already gone, or something it could not check. I told it to only read, and its role has an explicit deny on opening support cases. Its AWS-managed policy is broader than read-only, see [PRODUCTION.md](PRODUCTION.md).
 
-The review itself has not finished a run yet, so I do not know how good it is. I first created the reviewer without its `use_aws` tool, which it needs to read the report. The template has it now. The DevOps agent bills per second of work and nothing while idle, and there is a free trial for new customers. I will put a real number here after the first run.
+Its first run took 64 billed seconds, about $0.53 at list price. It checked ten findings: four confirmed, two it could not check because its role is not allowed to read them, and four it marked wrong. Three of those were the VPC endpoints again, which the lab uses. The fourth was a WAF ACL that is attached to a live API. The scanner lists both by existence, not by use, so it cannot tell. I first created the reviewer without its `use_aws` tool, which it needs to read the report. The template has it now. The DevOps agent bills per second of work and nothing while idle, and there is a free trial for new customers.
 
 ## The FinOps agent
 
@@ -54,7 +54,7 @@ After the first two rounds I had a list of what was missing, so I built it.
 
 **Data.** I turned on Compute Optimizer and Cost Optimization Hub, both free, and gave the FinOps agent's role the reads it had complained about: WAF ACLs, Resilience Hub apps, Client VPN endpoints.
 
-**Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand. I tested it by forcing one of my own alarms. The agent started within seconds, worked for about two and a half minutes ($1.25 at list price), and said it was a manual test and nothing was broken, which was right.
+**Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand. I tested it by forcing one of my own alarms. The agent started within seconds, worked for about three minutes ($1.48 at list price), and said it was a manual test and nothing was broken, which was right.
 
 **A map of the account.** Both agents now get `agents/environment.md`, the DevOps agent from S3 and the FinOps agent inside its uploaded file. It says what is a lab, who owns it, and what only looks idle. That is the file that would have stopped my bad endpoint advice.
 
@@ -83,4 +83,4 @@ The FinOps agent is deleted from its page in the console, and its two roles go w
 
 ## Caveats
 
-Both agents are generative AI and AWS says so on every page, so check before you act. The FinOps agent is a preview and may change. I asked the FinOps agent a handful of questions, and the DevOps agent has done one real investigation. This is a comparison, not a benchmark.
+Both agents are generative AI and AWS says so on every page, so check before you act. The FinOps agent is a preview and may change. I asked the FinOps agent a handful of questions, and the DevOps agent has done one investigation and one review. This is a comparison, not a benchmark.

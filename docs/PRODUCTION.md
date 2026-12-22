@@ -48,6 +48,6 @@ The scanner is read-only, and it is safe to run in a prod account: it uses `Secu
 ## What I have not done
 
 - Run any of this in a prod account.
-- Seen the DevOps agent's weekly review run, so I do not know how good or how expensive it is.
+- Seen more than one weekly review. The first cost about $0.53 at list price, in a small account.
 - Tested the cross-account templates beyond CloudFormation's own validation.
 - Gotten any security review.
