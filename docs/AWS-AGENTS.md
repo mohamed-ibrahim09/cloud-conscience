@@ -54,7 +54,7 @@ After the first two rounds I had a list of what was missing, so I built it.
 
 **Data.** I turned on Compute Optimizer and Cost Optimization Hub, both free, and gave the FinOps agent's role the reads it had complained about: WAF ACLs, Resilience Hub apps, Client VPN endpoints.
 
-**Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand.
+**Alarms.** [`ops-agent-alarms.yaml`](../infra/cloudformation/ops-agent-alarms.yaml) sends CloudWatch alarms to the DevOps agent. A small Lambda sits in between to enforce a monthly limit and skip repeats. The Lambda runtime's boto3 does not have a `devops-agent` client yet, so it signs the request by hand. I tested it by forcing one of my own alarms. The agent started within seconds, worked for about two and a half minutes ($1.25 at list price), and said it was a manual test and nothing was broken, which was right.
 
 **A map of the account.** Both agents now read `agents/environment.md`, which says what is a lab, who owns it, and what only looks idle. That is the file that would have stopped my bad endpoint advice.
 

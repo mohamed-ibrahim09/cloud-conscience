@@ -27,7 +27,6 @@ def cost_context(findings, date: str, environment: str = "") -> str:
 
 def parse_verdicts(text: str) -> list[dict]:
     # the review skill asks the agent to end with ```verdicts [...]```. anything malformed is ignored.
-    text = text.replace("\\n", "\n").replace('\\"', '"')
     blocks = re.findall(r"```verdicts\s*(\[.*?\])\s*```", text, flags=re.S)
     if not blocks:
         return []
@@ -37,6 +36,22 @@ def parse_verdicts(text: str) -> list[dict]:
         return []
     return [{"check_id": str(r.get("check_id", "")), "resource": str(r.get("resource", "")), "verdict": r["verdict"]}
             for r in rows if isinstance(r, dict) and r.get("verdict") in VERDICTS]
+
+
+def spoken_text(record: dict) -> str:
+    # journal messages are json inside a string. keep only what the agent said out loud: not its thinking,
+    # and not the skill file it read, because that contains an example verdicts block.
+    if record.get("recordType") != "message":
+        return ""
+    msg = record.get("content")
+    try:
+        while isinstance(msg, str):
+            msg = json.loads(msg)
+        if msg.get("role") != "assistant":
+            return ""
+        return "\n".join(c["text"] for c in msg["content"] if isinstance(c, dict) and isinstance(c.get("text"), str))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
 
 
 def score_line(agent: str, rows: list[dict]) -> str:
@@ -84,16 +99,16 @@ def latest_review(ctx, space_id: str) -> tuple[str, list[dict]]:
         if t.get("status") != "COMPLETED" or t.get("taskType") in ("INVESTIGATION", "SYSTEM_LEARNING") or not t.get("executionId"):
             continue
         text, token = "", None
-        for _ in range(10):
-            body = {"executionId": t["executionId"], "limit": 100}
+        for _ in range(20):
+            body = {"executionId": t["executionId"], "limit": 100, "order": "ASC"}
             if token:
                 body["nextToken"] = token
             page = signed_post(ctx, f"/journal{base}/journalRecords", body)
-            text += "\n".join(json.dumps(r.get("content", "")) for r in page.get("records", []))
+            text += "\n" + "\n".join(spoken_text(r) for r in page.get("records", []))
             token = page.get("nextToken")
             if not token:
                 break
-        return t["taskId"], parse_verdicts(text.replace("\\\\", "\\"))
+        return t["taskId"], parse_verdicts(text)
     return "", []
 
 

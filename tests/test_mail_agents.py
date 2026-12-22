@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -50,12 +51,24 @@ class AgentTests(unittest.TestCase):
         self.assertIn("lab account", text)
         self.assertNotIn("MFA", text)
 
-    def test_verdicts_plain_escaped_and_broken(self):
+    def test_verdicts_good_and_broken(self):
         good = 'x ```verdicts\n[{"check_id":"FIN-002","resource":"r","verdict":"confirmed"},{"verdict":"maybe"}]\n```'
         self.assertEqual([v["verdict"] for v in agents.parse_verdicts(good)], ["confirmed"])
-        self.assertEqual(len(agents.parse_verdicts(good.replace('"', '\\"').replace("\n", "\\n"))), 1)
         self.assertEqual(agents.parse_verdicts("```verdicts [oops ```"), [])
         self.assertEqual(agents.parse_verdicts("nothing"), [])
+
+    def test_reads_only_what_the_agent_said(self):
+        # same shape as a real journal: a json string that holds json
+        block = '```verdicts\n[{"check_id":"FIN-002","resource":"r","verdict":"gone"}]\n```'
+
+        def rec(role, item, kind="message"):
+            return {"recordType": kind, "content": json.dumps({"role": role, "content": [item]})}
+
+        self.assertEqual(agents.parse_verdicts(agents.spoken_text(rec("assistant", {"type": "text", "text": block})))[0]["verdict"], "gone")
+        self.assertEqual(agents.spoken_text(rec("user", {"text": block})), "")
+        self.assertEqual(agents.spoken_text(rec("assistant", {"thinking": block})), "")
+        self.assertEqual(agents.spoken_text(rec("assistant", {"text": block}, "observation")), "")
+        self.assertEqual(agents.spoken_text({"recordType": "message", "content": "not json"}), "")
 
     def test_score_and_price(self):
         rows = [{"agent": "FinOps agent", "verdict": "confirmed"}] * 2 + [{"agent": "FinOps agent", "verdict": "wrong"}]
